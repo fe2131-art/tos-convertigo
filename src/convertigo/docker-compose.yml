@@ -1,0 +1,170 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Convertigo 8.4.8, the Community
+    # Edition low-code / no-code
+    # full-stack application server
+    # (back-end connectors,
+    # micro-services and web / mobile
+    # app serving with an admin
+    # console), packaged unmodified
+    # from the Docker Hub official
+    # library image convertigo:8.4.8,
+    # version-pinned for amd64 and
+    # arm64 (verified from the Docker
+    # Hub API), not latest. Licence:
+    # the Community Edition is under
+    # AGPL-3.0 (upstream license.txt
+    # bundled verbatim as
+    # upstream-LICENSE.txt); Convertigo
+    # is a product of Convertigo SA.
+    # Paid Starter / Enterprise
+    # features (offline FullSync,
+    # billing and analytics, LDAP /
+    # OAuth integration) are not
+    # configured or used by this
+    # package: no CouchDB, PouchDB or
+    # MySQL connection is set up, and
+    # the billing JDBC URL is empty
+    # by default (verified live).
+    image: convertigo:8.4.8
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Data layout in the app data
+    # folder: data/workspace is the
+    # Convertigo workspace (engine
+    # configuration, deployed
+    # projects and their data, logs;
+    # verified live to be written
+    # there and to survive a
+    # restart), and data/config
+    # holds only the generated admin
+    # password file described below.
+    # Privacy: your projects,
+    # configuration and the generated
+    # password stay in the app data
+    # folder, and deleting that
+    # folder deletes them (a new
+    # password is generated on the
+    # next start).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data/workspace:/workspace
+      - /Volume1/DockerAppData/__APP_ID__/data/config:/config
+    # Web / admin console only:
+    # <NAS>:18615/convertigo/ (28080
+    # inside the container). The
+    # optional HTTPS listener 28443
+    # stays disabled because no SSL
+    # certificate is configured
+    # (verified live: connection
+    # refused), and no other port is
+    # published. Authentication,
+    # verified live: the upstream
+    # default admin / admin does NOT
+    # work in this package. The
+    # wrapper below generates a
+    # random admin password on first
+    # start into
+    # data/config/admin-password.txt
+    # (mode 600) in the app data
+    # folder and passes it to the
+    # server through the documented
+    # CONVERTIGO_ADMIN_USER /
+    # CONVERTIGO_ADMIN_PASSWORD
+    # environment variables, so log
+    # in as user "admin" with the
+    # password read from that file
+    # and keep it secret. If you
+    # later change the admin password
+    # in the console, the persisted
+    # configuration takes precedence
+    # and the file no longer applies.
+    # Convertigo is a development
+    # platform: anyone who can deploy
+    # a project can run code in this
+    # container, so only deploy
+    # projects you trust. The
+    # connection is unencrypted
+    # HTTP, so use it only on a
+    # trusted LAN and never expose
+    # port 18615 to the internet.
+    ports:
+      - "18615:28080"
+    # No secret is written in this
+    # file: the wrapper generates the
+    # admin password into the app
+    # data folder and hands it to the
+    # server at start.
+    # DISABLE_SUDO=true is the
+    # image's own switch: the
+    # upstream entrypoint removes the
+    # passwordless sudo rule for the
+    # convertigo user before dropping
+    # privileges (verified live).
+    # Third-party API disclosure:
+    # Convertigo itself sent no
+    # analytics or telemetry in
+    # testing and this package
+    # configures no outbound
+    # connection; the optional
+    # FullSync CouchDB and billing
+    # MySQL integrations stay
+    # disabled. Projects and
+    # connectors you deploy connect
+    # only to the services you
+    # configure in them.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - DISABLE_SUDO=true
+    # user: "0:0" is DELIBERATE and
+    # only for startup: the wrapper
+    # creates the generated password
+    # file and fixes ownership of the
+    # data folders, then the upstream
+    # entrypoint removes the
+    # passwordless sudo rule
+    # (DISABLE_SUDO above) and drops
+    # privileges with setpriv, so the
+    # Convertigo server itself runs
+    # as the unprivileged convertigo
+    # user (uid 1000). Root never
+    # serves requests.
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /workspace /config
+        if [ ! -s /config/admin-password.txt ]; then
+          printf 'Aa1%s\n' "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" > /config/admin-password.txt
+        fi
+        chmod 600 /config/admin-password.txt
+        chown 1000:1000 /workspace /config /config/admin-password.txt || true
+        CONVERTIGO_ADMIN_USER=admin
+        CONVERTIGO_ADMIN_PASSWORD=$(head -n 1 /config/admin-password.txt | tr -d ' \t\r')
+        export CONVERTIGO_ADMIN_USER CONVERTIGO_ADMIN_PASSWORD
+        exec tini -- /docker-entrypoint.sh convertigo
+    # Healthcheck: the image ships
+    # curl (Dockerfile apt-get
+    # install curl; verified live)
+    # and the web application answers
+    # /convertigo/ with HTTP 200 once
+    # Tomcat and the Convertigo
+    # engine are up (about 20 seconds
+    # in testing; start_period is
+    # generous for slower NAS
+    # hardware and first-start
+    # workspace initialisation).
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:28080/convertigo/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+x-app-meta:
+  web:
+    port: 18615
+    protocol: http
