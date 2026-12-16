@@ -97,11 +97,17 @@ services:
     # data folder and hands it to the
     # server at start.
     # DISABLE_SUDO=true is the
-    # image's own switch: the
-    # upstream entrypoint removes the
+    # image's own switch, but it only
+    # takes effect when the entrypoint
+    # runs as root: started as uid 1000
+    # it does not remove the image's
     # passwordless sudo rule for the
-    # convertigo user before dropping
-    # privileges (verified live).
+    # convertigo user, so a project
+    # deployer (who can already run
+    # code in this container) could
+    # sudo to root inside the container.
+    # Only deploy projects you trust,
+    # and use it only on a trusted LAN.
     # Third-party API disclosure:
     # Convertigo itself sent no
     # analytics or telemetry in
@@ -117,20 +123,19 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - DISABLE_SUDO=true
-    # user: "0:0" is DELIBERATE and
-    # only for startup: the wrapper
-    # creates the generated password
-    # file and fixes ownership of the
-    # data folders, then the upstream
-    # entrypoint removes the
-    # passwordless sudo rule
-    # (DISABLE_SUDO above) and drops
-    # privileges with setpriv, so the
-    # Convertigo server itself runs
-    # as the unprivileged convertigo
-    # user (uid 1000). Root never
-    # serves requests.
-    user: "0:0"
+    # Non-root (V1 rectification):
+    # the wrapper creates the
+    # generated password file in
+    # the app data folder (which
+    # the installer gives to uid
+    # 1000) and the upstream
+    # entrypoint runs the
+    # Convertigo server directly
+    # as the unprivileged
+    # convertigo user (uid 1000)
+    # when started non-root,
+    # never as root.
+    user: "1000:1000"
     entrypoint:
       - /bin/sh
       - -c
@@ -141,7 +146,6 @@ services:
           printf 'Aa1%s\n' "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" > /config/admin-password.txt
         fi
         chmod 600 /config/admin-password.txt
-        chown 1000:1000 /workspace /config /config/admin-password.txt || true
         CONVERTIGO_ADMIN_USER=admin
         CONVERTIGO_ADMIN_PASSWORD=$(head -n 1 /config/admin-password.txt | tr -d ' \t\r')
         export CONVERTIGO_ADMIN_USER CONVERTIGO_ADMIN_PASSWORD
